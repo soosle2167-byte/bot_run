@@ -34,18 +34,20 @@ jobs:
         run: |
           (
             while true; do
-              sleep 150
-              rm -f temp_data/*.json temp_data/.git/index.lock
+              sleep 45
+              rm -f temp_data/.git/index.lock 2>/dev/null || true
+              rm -f temp_data/*.json 2>/dev/null || true
               cp -f *.json temp_data/ 2>/dev/null || true
+              cp -f *.session* temp_data/ 2>/dev/null || true
               (
-                cd temp_data
+                cd temp_data || exit 1
                 git config user.name "Bot Sync"
                 git config user.email "bot@noreply.github.com"
                 git add -A
                 if ! git diff --cached --quiet; then
-                  git commit -m "Auto-sync bot data"
-                  git push || true
+                  git commit -m "Auto-sync bot data [skip ci]"
                 fi
+                git push origin main 2>/dev/null || true
               )
             done
           ) &
@@ -60,18 +62,40 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
-          rm -f temp_data/*.json temp_data/.git/index.lock
+          echo "🛑 Stopping background sync..."
+          kill $SYNC_PID 2>/dev/null || true
+          sleep 2
+
+          echo "📦 Performing final data sync..."
+          rm -f temp_data/.git/index.lock 2>/dev/null || true
+          rm -f temp_data/*.json 2>/dev/null || true
           cp -f *.json temp_data/ 2>/dev/null || true
+          cp -f *.session* temp_data/ 2>/dev/null || true
+
           cd temp_data
           git config user.name "Bot Sync"
           git config user.email "bot@noreply.github.com"
+          git remote set-url origin https://x-access-token:${{ secrets.GH_PAT }}@github.com/soosle2167-byte/bot-data.git
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "Final update bot data"
-            git push
+            git commit -m "Final update bot data [skip ci]"
           fi
+
+          git pull --rebase origin main 2>/dev/null || true
+          
+          echo "🚀 Pushing data to private repo..."
+          for i in 1 2 3; do
+            if git push origin main; then
+              echo "✅ Data successfully pushed to GitHub!"
+              break
+            fi
+            echo "⚠️ Push failed, retrying in 3 seconds ($i/3)..."
+            sleep 3
+          done
+
           cd ..
           EXIT_CODE=$(cat bot_exit_code.txt 2>/dev/null || echo "1")
           if [ "$EXIT_CODE" -eq 124 ] || [ "$EXIT_CODE" -eq 0 ]; then
+            echo "🔄 Triggering next session..."
             gh workflow run run.yml --repo ${{ github.repository }}
           fi
