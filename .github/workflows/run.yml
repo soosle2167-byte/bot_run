@@ -30,7 +30,7 @@ jobs:
         run: |
           (
             while true; do
-              sleep 15
+              sleep 45
               rm -f temp_data/.git/index.lock 2>/dev/null || true
               rm -f temp_data/*.json 2>/dev/null || true
               cp -f *.json temp_data/ 2>/dev/null || true
@@ -49,7 +49,7 @@ jobs:
           ) &
           SYNC_PID=$!
           set +e
-          timeout 2m python -u bot.py
+          timeout 340m python -u bot.py
           echo $? > bot_exit_code.txt
           kill $SYNC_PID 2>/dev/null || true
 
