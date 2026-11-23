@@ -1,14 +1,10 @@
 name: Run Telegram Bot
-
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 */6 * * *'
 
 concurrency:
   group: telegram-bot-instance
-  cancel-in-progress: false
-
+  cancel-in-progress: true
 jobs:
   run-bot:
     runs-on: ubuntu-latest
