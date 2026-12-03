@@ -38,6 +38,8 @@ jobs:
           set +e
 
           sync_files() {
+            echo "Starting data and logs sync..."
+
             rm -rf sync_stage
             mkdir -p sync_stage
 
@@ -46,7 +48,8 @@ jobs:
               -exec cp -f {} sync_stage/ \; 2>/dev/null || true
 
             if [ -d logs ]; then
-              cp -a logs sync_stage/
+              mkdir -p sync_stage/logs
+              cp -a logs/. sync_stage/logs/ 2>/dev/null || true
             fi
 
             python - <<'PY'
@@ -56,10 +59,10 @@ jobs:
 
           for path in Path("sync_stage").glob("*.json"):
               try:
-                  with path.open("r", encoding="utf-8") as f:
-                      json.load(f)
-              except Exception as exc:
-                  print(f"Invalid JSON: {path}: {exc}")
+                  with path.open("r", encoding="utf-8") as file:
+                      json.load(file)
+              except Exception as error:
+                  print(f"Invalid JSON: {path}: {error}")
                   sys.exit(1)
 
           print("JSON validation passed")
@@ -78,7 +81,7 @@ jobs:
             git config user.name "Bot Sync"
             git config user.email "bot@noreply.github.com"
 
-            git add -A -- '*.json' '*.session*' 'logs/'
+            git add -A
 
             if ! git diff --cached --quiet; then
               git commit -m "Auto-sync bot data and logs [skip ci]"
@@ -93,6 +96,8 @@ jobs:
                 echo "Sync failed, retry $attempt"
                 sleep 5
               done
+            else
+              echo "No changes to sync"
             fi
 
             cd ..
@@ -115,7 +120,7 @@ jobs:
           kill "$SYNC_PID" 2>/dev/null || true
           sleep 2
 
-          echo "Running final data and log sync..."
+          echo "Running final data and logs sync..."
           sync_files || true
 
           echo "$EXIT_CODE" > bot_exit_code.txt
