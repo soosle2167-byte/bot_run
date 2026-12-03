@@ -121,7 +121,9 @@ jobs:
 
           SYNC_PID=$!
 
-          timeout 340m python -u bot.py
+          mkdir -p logs
+
+          timeout 340m python -u bot.py > logs/runtime.log 2>&1
           EXIT_CODE=$?
 
           kill "$SYNC_PID" 2>/dev/null || true
