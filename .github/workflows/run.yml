@@ -29,6 +29,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           gh repo clone soosle2167-byte/bot-data temp_data -- --branch main
+
+          git -C temp_data remote set-url origin \
+            "https://x-access-token:${GH_TOKEN}@github.com/soosle2167-byte/bot-data.git"
+
           rsync -a --exclude='.git/' temp_data/ ./
 
       - name: Run Bot & Auto-Sync
@@ -77,6 +81,9 @@ jobs:
             rsync -a sync_stage/ temp_data/
 
             cd temp_data || return 1
+
+            git remote set-url origin \
+              "https://x-access-token:${GH_TOKEN}@github.com/soosle2167-byte/bot-data.git"
 
             git config user.name "Bot Sync"
             git config user.email "bot@noreply.github.com"
