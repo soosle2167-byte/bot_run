@@ -1,0 +1,25 @@
+name: Check Telegram API Connection
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-telegram:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      - name: Test Connection to Telegram Servers
+        shell: bash
+        run: |
+          BOT_TOKEN="8820345956:AAFV-LnnwnTPW5ygnja5sSnYDFLADZoVkgM"
+
+          echo "1) Testing reachability to api.telegram.org..."
+          curl -v --connect-timeout 10 --max-time 20 \
+            -w "\nDNS: %{time_namelookup}s | Connect: %{time_connect}s | Total: %{time_total}s | HTTP: %{http_code}\n" \
+            https://api.telegram.org/ -o /dev/null
+
+          echo "2) Testing Bot Token via getMe..."
+          curl -s --connect-timeout 10 --max-time 20 \
+            "https://api.telegram.org/bot${BOT_TOKEN}/getMe"
+          echo ""
