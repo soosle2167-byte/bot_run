@@ -1,0 +1,151 @@
+name: Run Telegram Bot
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: telegram-bot-instance
+  cancel-in-progress: true
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+
+    steps:
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Libraries & Playwright
+        run: |
+          pip install playwright python-telegram-bot requests curl_cffi httpx
+          playwright install chromium
+          playwright install-deps
+
+      - name: Pull Code & Data from Private Repo
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          gh repo clone soosle2167-byte/bot-data temp_data -- --branch main
+
+          git -C temp_data remote set-url origin \
+            "https://x-access-token:${GH_TOKEN}@github.com/soosle2167-byte/bot-data.git"
+
+          rsync -a --exclude='.git/' temp_data/ ./
+
+      - name: Run Bot & Auto-Sync
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          set +e
+
+          sync_files() {
+            echo "Starting data and logs sync..."
+
+            rm -rf sync_stage
+            mkdir -p sync_stage
+
+            find . -maxdepth 1 -type f \
+              \( -name '*.json' -o -name '*.session*' \) \
+              -exec cp -f {} sync_stage/ \; 2>/dev/null || true
+
+            if [ -d logs ]; then
+              mkdir -p sync_stage/logs
+              cp -a logs/. sync_stage/logs/ 2>/dev/null || true
+            fi
+
+            python - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          for path in Path("sync_stage").glob("*.json"):
+              try:
+                  with path.open("r", encoding="utf-8") as file:
+                      json.load(file)
+              except Exception as error:
+                  print(f"Invalid JSON: {path}: {error}")
+                  sys.exit(1)
+
+          print("JSON validation passed")
+          PY
+
+            if [ $? -ne 0 ]; then
+              echo "Sync skipped because a JSON file is invalid"
+              rm -rf sync_stage
+              return 1
+            fi
+
+            rsync -a sync_stage/ temp_data/
+
+            # Propagate deletion of completed task progress to the repository clone.
+            if [ ! -f bot_progress.json ]; then
+              rm -f temp_data/bot_progress.json
+            fi
+
+            cd temp_data || return 1
+
+            git remote set-url origin \
+              "https://x-access-token:${GH_TOKEN}@github.com/soosle2167-byte/bot-data.git"
+
+            git config user.name "Bot Sync"
+            git config user.email "bot@noreply.github.com"
+
+            git add -A
+
+            if ! git diff --cached --quiet; then
+              git commit -m "Auto-sync bot data and logs [skip ci]"
+
+              for attempt in 1 2 3; do
+                if git pull --rebase origin main && git push origin main; then
+                  echo "Sync completed successfully"
+                  break
+                fi
+
+                git rebase --abort 2>/dev/null || true
+                echo "Sync failed, retry $attempt"
+                sleep 5
+              done
+            else
+              echo "No changes to sync"
+            fi
+
+            cd ..
+            rm -rf sync_stage
+            return 0
+          }
+
+          (
+            while true; do
+              sleep 45
+              sync_files || true
+            done
+          ) &
+
+          SYNC_PID=$!
+
+          mkdir -p logs
+
+          timeout 340m python -u bot.py > logs/runtime.log 2>&1
+          EXIT_CODE=$?
+
+          kill "$SYNC_PID" 2>/dev/null || true
+          sleep 2
+
+          echo "Running final data and logs sync..."
+          sync_files || true
+
+          echo "$EXIT_CODE" > bot_exit_code.txt
+
+      - name: Trigger Next Session
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          EXIT_CODE=$(cat bot_exit_code.txt 2>/dev/null || echo "1")
+
+          if [ "$EXIT_CODE" -eq 124 ] || [ "$EXIT_CODE" -eq 0 ]; then
+            gh workflow run run.yml --repo "${{ github.repository }}"
+          fi
